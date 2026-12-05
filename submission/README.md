@@ -13,6 +13,27 @@ Every service also has a `GET /health` endpoint.
 
 ## Architecture
 
+```mermaid
+flowchart LR
+    C[Client<br/>localhost:3003]
+
+    C -->|localhost:3000| U[User Service]
+    C -->|localhost:3001| P[Product Service]
+    C -->|localhost:3002| O[Order Service]
+    C --> G[Gateway Service]
+
+    subgraph D["Docker Network: microservices-net"]
+        G
+        U
+        P
+        O
+    end
+
+    U <-->|http://user-service:3000| G
+    P <-->|http://product-service:3001| G
+    O <-->|http://order-service:3002| G
+```
+
 ```
                  localhost:3003
    Client ───────────────► gateway-service ──┐
