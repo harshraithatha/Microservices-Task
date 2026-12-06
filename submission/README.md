@@ -1,26 +1,26 @@
-# Microservices with Docker and Docker Compose
+# Skill Test 1 - Microservices with Docker
 
-Four Node.js (Express) microservices, each in its own Docker container, started together with Docker Compose.
+In this task I containerized 4 Node.js microservices using Docker and ran them together using Docker Compose.
 
-| Service | Folder | Port | Main endpoint |
-|---|---|---|---|
-| User Service | `user-service/` | 3000 | `GET /users` |
-| Product Service | `product-service/` | 3001 | `GET /products` |
-| Order Service | `order-service/` | 3002 | `GET /orders`, `POST /orders` |
-| Gateway Service | `gateway-service/` | 3003 | `/api/users`, `/api/products`, `/api/orders` |
+The services are:
 
-Every service also has a `GET /health` endpoint.
+- User Service - port 3000
+- Product Service - port 3001
+- Order Service - port 3002
+- Gateway Service - port 3003
+
+The gateway service does not have its own data. It calls the other 3 services and returns their response.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    C[Client<br/>localhost:3003]
+    C[Client]
 
     C -->|localhost:3000| U[User Service]
     C -->|localhost:3001| P[Product Service]
     C -->|localhost:3002| O[Order Service]
-    C --> G[Gateway Service]
+    C -->|localhost:3003| G[Gateway Service]
 
     subgraph D["Docker Network: microservices-net"]
         G
@@ -34,177 +34,164 @@ flowchart LR
     O <-->|http://order-service:3002| G
 ```
 
+All 4 containers are in the same docker network. From my machine I can reach every service on its own port, and the gateway reaches the other services using their service names.
+
+## What I did
+
+### 1. Dockerfiles
+
+I created one Dockerfile inside each service folder. All 4 Dockerfiles are almost the same, only the port number is different.
+
+Steps in the Dockerfile:
+
+- `FROM node:20-alpine` - I used the node 20 alpine image because it is small in size
+- `WORKDIR /usr/src/app` - sets the working folder inside the container
+- `COPY package*.json ./` and `RUN npm install` - installs express and axios. I copied package.json first so docker can use cache when only the code changes
+- `COPY app.js ./` - copies the code
+- `EXPOSE 3000` - the port of the service (3001, 3002, 3003 for the others)
+- `CMD ["node", "app.js"]` - starts the app
+
+I also added a `HEALTHCHECK` which calls the `/health` endpoint of the service, and `USER node` so the app does not run as root.
+
+I copied app.js and package.json from the `Microservices` folder into each service folder in `submission`, so that every service can be built from its own folder.
+
+### 2. docker-compose.yml
+
+In docker-compose.yml I defined all 4 services. Each service:
+
+- is built from its own folder
+- has its port mapped to the same port on my machine (for example `3000:3000`)
+- is connected to the network `microservices-net`
+
+All services are on the same network, so they can talk to each other using the service name. For example the gateway calls `http://user-service:3000/users`. Because of this the service names in the compose file have to be the same as in the gateway code (user-service, product-service, order-service).
+
+I used `depends_on` with `condition: service_healthy` for the gateway, so it starts only after the other 3 services are healthy.
+
+## How to run
+
+You need Docker Desktop installed and running. You can check with:
+
 ```
-                 localhost:3003
-   Client ───────────────► gateway-service ──┐
-     │                                       │  Docker network: microservices-net
-     │ localhost:3000 ──► user-service    ◄──┤  (services reach each other by name,
-     │ localhost:3001 ──► product-service ◄──┤   e.g. http://user-service:3000)
-     │ localhost:3002 ──► order-service   ◄──┘
-```
-
-- All four containers join the user-defined bridge network `microservices-net`. Docker's built-in DNS lets the gateway call the other services by their service names (`user-service`, `product-service`, `order-service`).
-- Each port is also published to `localhost`, so you can test every service directly.
-- The gateway starts only after the other three services pass their health checks (`depends_on` with `condition: service_healthy`).
-
-## Files
-
-```
-submission/
-├── user-service/      Dockerfile, app.js, package.json, .dockerignore
-├── product-service/   Dockerfile, app.js, package.json, .dockerignore
-├── order-service/     Dockerfile, app.js, package.json, .dockerignore
-├── gateway-service/   Dockerfile, app.js, package.json, .dockerignore
-├── docker-compose.yml
-├── screenshots/
-└── README.md
-```
-
-### Dockerfile (same pattern for every service, only the port changes)
-
-| Instruction | Purpose |
-|---|---|
-| `FROM node:20-alpine` | Small official Node.js 20 base image |
-| `WORKDIR /usr/src/app` | Working directory inside the container |
-| `COPY package*.json ./` + `RUN npm install --omit=dev` | Installs dependencies. Copying `package.json` first lets Docker cache this layer, so rebuilds are faster when only code changes |
-| `COPY app.js ./` | Copies the application code |
-| `USER node` | Runs the app as a non-root user |
-| `EXPOSE <port>` | Documents the port the service listens on |
-| `HEALTHCHECK` | Calls `/health` every 10 s so Docker knows whether the service is healthy |
-| `CMD ["node", "app.js"]` | Starts the service |
-
-## Setup
-
-**Prerequisites:** Docker Desktop (or Docker Engine with the Compose plugin) installed and running.
-
-```bash
 docker --version
 docker compose version
 ```
 
-**1. Clone the repository**
+Clone the repo and go to the submission folder:
 
-```bash
+```
 git clone https://github.com/harshraithatha/Microservices-Task.git
 cd Microservices-Task/submission
 ```
 
-**2. Build the images and start the containers**
+Build and start all the services:
 
-```bash
+```
 docker compose up --build -d
 ```
 
-(`docker-compose up --build -d` also works with the older standalone Compose.)
+Check if all containers are running:
 
-**3. Check that all four containers are running and healthy**
-
-```bash
+```
 docker compose ps
 ```
 
-Every service should show `Up ... (healthy)`.
+All 4 should show `Up` and `(healthy)`. It can take around 15 seconds to become healthy.
 
-**4. Stop everything when you are done**
+To stop everything:
 
-```bash
+```
 docker compose down
 ```
 
-## Testing each service
+## How to test each service
 
-### User Service (port 3000)
+You can open the GET links in the browser or use curl in the terminal.
 
-```bash
-curl http://localhost:3000/health
+**User Service**
+
+```
 curl http://localhost:3000/users
 ```
 
-Expected: `[{"id":1,"name":"John Doe"},{"id":2,"name":"Jane Smith"}]`
+It returns John Doe and Jane Smith.
 
-### Product Service (port 3001)
+**Product Service**
 
-```bash
-curl http://localhost:3001/health
+```
 curl http://localhost:3001/products
 ```
 
-Expected: `[{"id":1,"name":"Laptop","price":999},{"id":2,"name":"Phone","price":699}]`
+It returns Laptop and Phone with prices.
 
-### Order Service (port 3002)
+**Order Service**
 
-```bash
-curl http://localhost:3002/health
-curl http://localhost:3002/orders
-curl -X POST http://localhost:3002/orders \
-     -H "Content-Type: application/json" \
-     -d '{"userId": 1, "productId": 2}'
+At the start there are no orders, so `/orders` returns `[]`. To create an order:
+
+```
+curl -X POST http://localhost:3002/orders -H "Content-Type: application/json" -d '{"userId": 1, "productId": 2}'
 ```
 
-Expected: `[]` at first; the POST returns the new order with an `id` and `timestamp`.
+Then list the orders:
 
-### Gateway Service (port 3003)
+```
+curl http://localhost:3002/orders
+```
 
-The gateway forwards requests over the Docker network to the other services:
+Note: orders are kept in memory only, so they are gone when the container restarts.
 
-```bash
-curl http://localhost:3003/health
+**Gateway Service**
+
+```
 curl http://localhost:3003/api/users
 curl http://localhost:3003/api/products
 curl http://localhost:3003/api/orders
-curl -X POST http://localhost:3003/api/orders \
-     -H "Content-Type: application/json" \
-     -d '{"userId": 2, "productId": 1}'
 ```
 
-If `/api/users` returns the user list, service-to-service communication over `microservices-net` is working.
+If these return the same data as the services above, it means the gateway is able to reach the other containers over the docker network.
 
-You can also open the GET URLs in a browser, e.g. http://localhost:3003/api/products.
+Every service also has a `/health` endpoint, for example `http://localhost:3000/health`.
 
 ## Troubleshooting
 
-| Problem | Cause / fix |
-|---|---|
-| `Cannot connect to the Docker daemon` | Docker Desktop is not running. Start it and wait until it reports "running". |
-| `Bind for 0.0.0.0:3000 failed: port is already allocated` | Another program uses the port. Find it with `lsof -i :3000` and stop it, or change the left side of the port mapping, e.g. `"4000:3000"`. |
-| Gateway returns `{"error":"Error fetching users"}` | The gateway cannot reach the target service. Check it is running (`docker compose ps`), check its logs, and confirm all services are on `microservices-net` (`docker network inspect submission_microservices-net`). |
-| A container keeps restarting or shows `unhealthy` | Read its logs: `docker compose logs user-service` (or `docker compose logs -f` for all). |
-| Code changes do not show up | Rebuild the images: `docker compose up --build -d`. |
-| `npm install` fails during build | Check your internet connection, then rebuild without cache: `docker compose build --no-cache`. |
-| Start completely fresh | `docker compose down --rmi local` and then `docker compose up --build -d`. |
+Some problems I faced or which can happen:
 
-Useful commands:
+- **Cannot connect to the Docker daemon** - Docker Desktop was not running. I started Docker Desktop and ran the command again.
+- **Port is already allocated** - some other app is using the port. Check with `lsof -i :3000` and stop that app, or change the port on the left side in docker-compose.yml (like `4000:3000`).
+- **Gateway gives "Error fetching users"** - the gateway is not able to reach the user service. Check if all containers are running with `docker compose ps` and check the logs.
+- **Container is unhealthy or keeps restarting** - check the logs with `docker compose logs user-service` (or the name of the service).
+- **Changes in code are not showing** - run `docker compose up --build -d` again so the image is built again.
 
-```bash
-docker compose logs -f                   # follow logs of all services
-docker compose logs gateway-service      # logs of one service
-docker compose exec gateway-service sh   # open a shell inside a container
-docker compose restart order-service     # restart one service
-docker images | grep microservices       # list the built images
+Some commands that were useful:
+
+```
+docker compose logs -f
+docker compose restart order-service
+docker network ls
+docker images
 ```
 
 ## Screenshots
 
-**Images built and containers running (`docker compose ps`)**
+All containers running (`docker compose ps`):
 
 ![docker compose ps](screenshots/01-docker-compose-ps.png)
 
-**Docker Desktop – containers running**
+Containers in Docker Desktop:
 
 ![Docker Desktop](screenshots/02-docker-desktop.png)
 
-**User Service – http://localhost:3000/users**
+User Service:
 
 ![User service](screenshots/03-user-service.png)
 
-**Product Service – http://localhost:3001/products**
+Product Service:
 
 ![Product service](screenshots/04-product-service.png)
 
-**Order Service – create and list orders**
+Order Service - creating and listing orders:
 
 ![Order service](screenshots/05-order-service.png)
 
-**Gateway Service – /api/users, /api/products, /api/orders**
+Gateway Service:
 
 ![Gateway service](screenshots/06-gateway-service.png)
